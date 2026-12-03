@@ -1865,3 +1865,30 @@ input[type="number"]#budget-input {
   accent-color: var(--accent);
   cursor: pointer;
 }
+
+/* 店家標題旁的 Google 搜尋按鈕與編輯彈窗預覽提示 */
+.btn-search-store {
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  color: var(--success);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.btn-search-store:active {
+  background: rgba(16, 185, 129, 0.28);
+}
+
+.search-preview-hint {
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--text-muted);
+  word-break: break-all;
+}
