@@ -10,6 +10,7 @@ const state = {
   menus: [],
   savedStores: [],
   storeMeta: {},
+  searchAreaHint: '台中市西屯區',
   orders: [],
   reviews: [],
   dailyStatuses: {},
@@ -37,7 +38,8 @@ const state = {
   parsedImportOrders: [],
   lightboxZoom: 1,
   mergeContext: null,
-  pendingActions: new Set()
+  pendingActions: new Set(),
+  teaBannerDismissed: false
 };
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -65,6 +67,52 @@ function normText(str) {
 function getStoreMeta(storeName) {
   return state.storeMeta[normText(storeName)] || null;
 }
+
+/**
+ * 清理用於 Google 搜尋的店名（移除「🔍 疑似：」與自動編號「(2)」）
+ */
+function cleanStoreNameForSearch(storeName) {
+  return String(storeName || '')
+    .replace(/^🔍\s*疑似[:：]\s*/, '')
+    .replace(/\s*\(\d+\)\s*$/, '')
+    .trim();
+}
+
+/**
+ * 組合「店名 + 搜尋關鍵字（空白則補預設區域）」
+ */
+function buildStoreSearchQuery(storeName, customKeywords) {
+  const cleanName = cleanStoreNameForSearch(storeName);
+  const kw = String(customKeywords || '').trim();
+  const suffix = kw || state.searchAreaHint || '台中市西屯區';
+  return `${cleanName} ${suffix}`.trim();
+}
+
+/**
+ * 一鍵開啟 Google 搜尋頁查詢店家資訊
+ */
+window.openStoreGoogleSearch = function(storeIdx) {
+  const storeName = state.storeOrderList[storeIdx];
+  if (!storeName) return;
+
+  const cleanName = cleanStoreNameForSearch(storeName);
+  const meta = getStoreMeta(storeName);
+  const keywords = meta && meta.search_keywords ? meta.search_keywords : '';
+
+  if ((!cleanName || cleanName === '未辨識店名') && !keywords) {
+    showToast('請先點鉛筆設定店名或搜尋關鍵字');
+    return;
+  }
+
+  const query = cleanName === '未辨識店名' ? keywords : buildStoreSearchQuery(storeName, keywords);
+  const url = `https://www.google.com/search?q=${encodeURIComponent(query)}`;
+
+  if (tg && typeof tg.openLink === 'function') {
+    tg.openLink(url);
+  } else {
+    window.open(url, '_blank', 'noopener');
+  }
+};
 
 /**
  * 統一確認彈窗封裝（支援 Telegram 原生確認框與一般瀏覽器降級）
@@ -125,6 +173,7 @@ function persistCurrentStateToCache() {
     menus: state.menus,
     savedStores: state.savedStores,
     storeMeta: state.storeMeta,
+    searchAreaHint: state.searchAreaHint,
     orders: state.orders,
     reviews: state.reviews,
     dailyStatuses: state.dailyStatuses
@@ -164,6 +213,7 @@ function applyDashboardData(data) {
   state.menus = data.menus || [];
   state.savedStores = data.savedStores || [];
   state.storeMeta = data.storeMeta || {};
+  state.searchAreaHint = data.searchAreaHint || '台中市西屯區';
   state.orders = data.orders || [];
   state.reviews = data.reviews || [];
   state.dailyStatuses = data.dailyStatuses || {};
@@ -297,7 +347,7 @@ function getRatingColorClass(avg) {
   return 'rating-bad';
 }
 
-/* ==================== 頂部與今日菜單（關鍵字搜尋、篩選、排序、同名合併、原圖按鈕） ==================== */
+/* ==================== 頂部與今日菜單（關鍵字搜尋、價格篩選、排序、同名合併、原圖與查店） ==================== */
 
 function renderHeader() {
   document.getElementById('today-date').textContent = state.today;
@@ -309,7 +359,64 @@ function renderHeader() {
     badge.className = 'status-badge status-pending';
     badge.innerHTML = '<i class="fa-regular fa-clock"></i> 未點餐';
   }
+  renderTeaTimeBanner();
 }
+
+/**
+ * 判斷明天是否為「每月第一個星期五」（週五且日期為 1～7 號，自動相容跨月／跨年）
+ */
+function getFirstFridayTomorrowInfo(todayStr) {
+  const baseStr = /^\d{4}-\d{2}-\d{2}$/.test(todayStr)
+    ? todayStr
+    : new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+
+  const tomorrowStr = shiftIsoDate(baseStr, 1);
+  const [y, m, d] = tomorrowStr.split('-').map(Number);
+  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+
+  if (dow === 5 && d >= 1 && d <= 7) {
+    const mm = String(m).padStart(2, '0');
+    const dd = String(d).padStart(2, '0');
+    return { show: true, shortDate: `${mm}/${dd}` };
+  }
+  return { show: false };
+}
+
+function renderTeaTimeBanner() {
+  const banner = document.getElementById('tea-time-banner');
+  if (!banner) return;
+
+  if (state.teaBannerDismissed) {
+    banner.classList.add('hidden');
+    return;
+  }
+
+  const info = getFirstFridayTomorrowInfo(state.today);
+  if (!info.show) {
+    banner.classList.add('hidden');
+    banner.innerHTML = '';
+    return;
+  }
+
+  banner.innerHTML = `
+    <div class="tea-time-left">
+      <div class="tea-time-icon"><i class="fa-solid fa-mug-hot"></i></div>
+      <div>
+        <div class="tea-time-title">提醒：明天（${info.shortDate} 週五）有每月下午茶點心！</div>
+        <div class="tea-time-sub">點餐時記得斟酌份量或飲料喔</div>
+      </div>
+    </div>
+    <button type="button" class="tea-time-close" onclick="dismissTeaTimeBanner()" title="暫時隱藏">
+      <i class="fa-solid fa-xmark"></i>
+    </button>`;
+  banner.classList.remove('hidden');
+}
+
+window.dismissTeaTimeBanner = function() {
+  state.teaBannerDismissed = true;
+  const banner = document.getElementById('tea-time-banner');
+  if (banner) banner.classList.add('hidden');
+};
 
 /**
  * 將同分類中「相同品項名稱」的項目合併為同一組，組內規格依價格由低到高排列，
@@ -568,7 +675,11 @@ function renderMenus() {
             <span class="store-name"><i class="fa-solid fa-store"></i> ${escapeHtml(storeName)}</span>
             <span class="store-count-pill">${countLabel}</span>
             ${origImgBtnHtml}
-            <button class="icon-btn-sm" onclick="event.stopPropagation(); openRenameStoreModal(${sIdx})" title="修改店家名稱">
+            <button type="button" class="btn-search-store"
+              onclick="event.stopPropagation(); openStoreGoogleSearch(${sIdx})" title="Google 搜尋店家資訊">
+              <i class="fa-solid fa-magnifying-glass"></i> 查店
+            </button>
+            <button class="icon-btn-sm" onclick="event.stopPropagation(); openRenameStoreModal(${sIdx})" title="編輯店家資訊（店名與搜尋關鍵字）">
               <i class="fa-solid fa-pen"></i>
             </button>
           </div>
@@ -872,7 +983,7 @@ window.applyRecommendedCombo = function(idx) {
   showToast('已套用組合，可在下方選擇加料與甜度冰塊');
 };
 
-/* ==================== 購物車、剩餘預算篩選、菜單備註與專屬甜度冰量 ==================== */
+/* ==================== 購物車、剩餘預算篩選、菜單備註、店註正規化與專屬甜度冰量 ==================== */
 
 function createCartEntry(menuItem) {
   return {
@@ -2716,7 +2827,7 @@ async function executeStoreMerge() {
   }, '<i class="fa-solid fa-spinner fa-spin"></i> 正在合併寫入...');
 }
 
-/* ==================== 手動編輯店名、品項與金額 ==================== */
+/* ==================== 編輯店家資訊（店名與搜尋關鍵字）、手動編輯品項與金額 ==================== */
 
 function populateStoreDropdown(presetStoreName) {
   const selectEl = document.getElementById('edit-store-select');
@@ -2743,17 +2854,38 @@ function populateStoreDropdown(presetStoreName) {
   }
 }
 
+function updateRenameSearchPreview() {
+  const previewEl = document.getElementById('rename-search-preview');
+  if (!previewEl) return;
+  const nameInput = document.getElementById('rename-new-store');
+  const kwInput = document.getElementById('rename-store-keywords');
+  const nameVal = nameInput ? nameInput.value.trim() : '';
+  const kwVal = kwInput ? kwInput.value.trim() : '';
+  const query = buildStoreSearchQuery(nameVal || '（未填店名）', kwVal);
+  previewEl.textContent = `實際 Google 搜尋：${query}`;
+}
+
 window.openRenameStoreModal = function(storeIdx) {
   const oldName = state.storeOrderList[storeIdx];
   if (!oldName) return;
+  const meta = getStoreMeta(oldName);
+
   document.getElementById('rename-old-store').value = oldName;
   document.getElementById('rename-new-store').value = oldName;
+  const kwInput = document.getElementById('rename-store-keywords');
+  if (kwInput) {
+    kwInput.value = (meta && meta.search_keywords) ? meta.search_keywords : '';
+  }
+  updateRenameSearchPreview();
   document.getElementById('store-rename-modal').classList.remove('hidden');
 };
 
 async function saveStoreRename() {
   const oldName = document.getElementById('rename-old-store').value;
   const newName = document.getElementById('rename-new-store').value.trim();
+  const kwInput = document.getElementById('rename-store-keywords');
+  const searchKeywords = kwInput ? kwInput.value.trim() : '';
+
   if (!newName) {
     showToast('請輸入店家名稱');
     return;
@@ -2762,20 +2894,28 @@ async function saveStoreRename() {
   const btn = document.getElementById('btn-save-store-rename');
   await runWithLock('renameStore', btn, async () => {
     try {
-      await callGasApi('renameTodayStore', { old_store_name: oldName, new_store_name: newName });
-      if (state.expandedStores.has(oldName)) {
-        state.expandedStores.delete(oldName);
-        state.expandedStores.add(newName);
+      await callGasApi('renameTodayStore', {
+        old_store_name: oldName,
+        new_store_name: newName,
+        search_keywords: searchKeywords
+      });
+
+      if (oldName !== newName) {
+        if (state.expandedStores.has(oldName)) {
+          state.expandedStores.delete(oldName);
+          state.expandedStores.add(newName);
+        }
+        state.cart.forEach(c => { if (c.store_name === oldName) c.store_name = newName; });
+        renderCart();
       }
-      state.cart.forEach(c => { if (c.store_name === oldName) c.store_name = newName; });
-      renderCart();
+
       closeModal('store-rename-modal');
-      showToast('已更新店家名稱並同步歷史關聯');
+      showToast(oldName !== newName ? '已更新店家名稱與搜尋關鍵字' : '已更新店家搜尋關鍵字');
       await syncDashboardFromServer(false);
     } catch (err) {
-      showToast(`修改失敗：${err.message}`);
+      showToast(`儲存失敗：${err.message}`);
     }
-  }, '<i class="fa-solid fa-spinner fa-spin"></i> 更新中...');
+  }, '<i class="fa-solid fa-spinner fa-spin"></i> 儲存中...');
 }
 
 window.openAddMenuModalForStore = function(storeIdx) {
@@ -2916,7 +3056,7 @@ function bindEvents() {
     renderMenus();
   });
 
-  // 菜單價格篩選、排序與一鍵全部展開/收合
+  // 菜單價格篩選（預設 $150）、排序與一鍵全部展開/收合
   const priceFilterInput = document.getElementById('menu-max-price');
   const clearPriceBtn = document.getElementById('btn-clear-price-filter');
   if (state.menuMaxPrice !== null) {
@@ -3104,6 +3244,12 @@ function bindEvents() {
       renderReviewsTab();
     });
   });
+
+  // 編輯店家資訊即時預覽與儲存
+  const renameStoreInput = document.getElementById('rename-new-store');
+  const renameKeywordsInput = document.getElementById('rename-store-keywords');
+  if (renameStoreInput) renameStoreInput.addEventListener('input', updateRenameSearchPreview);
+  if (renameKeywordsInput) renameKeywordsInput.addEventListener('input', updateRenameSearchPreview);
 
   // 彈窗操作與 ESC 鍵關閉（優先關閉最上層燈箱）
   document.querySelectorAll('[data-close-modal]').forEach(btn => {
