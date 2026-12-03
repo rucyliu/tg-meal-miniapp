@@ -1892,3 +1892,66 @@ input[type="number"]#budget-input {
   color: var(--text-muted);
   word-break: break-all;
 }
+
+/* 每月第一個週五下午茶提醒橫幅 */
+.tea-time-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: var(--radius);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.24), rgba(234, 88, 12, 0.18));
+  border: 1px solid rgba(251, 191, 36, 0.65);
+  box-shadow: 0 4px 14px rgba(245, 158, 11, 0.14);
+}
+
+.tea-time-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tea-time-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(251, 191, 36, 0.22);
+  color: #fbbf24;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  flex-shrink: 0;
+}
+
+.tea-time-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #fde68a;
+  line-height: 1.35;
+}
+
+.tea-time-sub {
+  font-size: 11px;
+  color: #fef3c7;
+  opacity: 0.9;
+  margin-top: 2px;
+}
+
+.tea-time-close {
+  background: transparent;
+  border: none;
+  color: #fde68a;
+  opacity: 0.75;
+  cursor: pointer;
+  padding: 4px;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.tea-time-close:hover {
+  opacity: 1;
+}
